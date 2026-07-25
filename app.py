@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import re
 import os
 import textwrap
@@ -47,6 +48,46 @@ st.set_page_config(
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded"
+)
+
+# ==========================================================
+# PWA (Progressive Web App) SETUP
+# ==========================================================
+# Injects manifest + mobile app meta tags into the page <head>
+# so "Add to Home Screen" works like a real app icon on
+# iPhone/Android, opening full-screen without the browser bar.
+
+components.html(
+    """
+    <script>
+    var head = window.parent.document.querySelector('head');
+
+    var link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = '/app/static/manifest.json';
+    head.appendChild(link);
+
+    var appleIcon = document.createElement('link');
+    appleIcon.rel = 'apple-touch-icon';
+    appleIcon.href = '/app/static/icon-192.png';
+    head.appendChild(appleIcon);
+
+    var metaTags = [
+        {name: 'apple-mobile-web-app-capable', content: 'yes'},
+        {name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent'},
+        {name: 'apple-mobile-web-app-title', content: 'CyberSafe AI'},
+        {name: 'mobile-web-app-capable', content: 'yes'},
+        {name: 'theme-color', content: '#0B0B0B'}
+    ];
+    metaTags.forEach(function(tag){
+        var meta = document.createElement('meta');
+        meta.name = tag.name;
+        meta.content = tag.content;
+        head.appendChild(meta);
+    });
+    </script>
+    """,
+    height=0,
 )
 
 # ==========================================================
@@ -166,6 +207,38 @@ div[data-testid="stVegaLiteChart"] text{
     fill:#374151 !important;
 }
 
+/* ---------- MOBILE RESPONSIVE ---------- */
+@media (max-width: 768px){
+
+    .block-container{
+        padding-left:1rem !important;
+        padding-right:1rem !important;
+    }
+
+    h1{
+        font-size:1.6rem !important;
+    }
+
+    h2, h3{
+        font-size:1.2rem !important;
+    }
+
+    div[data-testid="stMetricValue"]{
+        font-size:1.4rem !important;
+    }
+
+    .stButton>button{
+        height:44px;
+        font-size:0.9rem;
+    }
+
+    /* Stack metric/column groups vertically on small screens */
+    div[data-testid="column"]{
+        min-width:100% !important;
+        flex:1 1 100% !important;
+    }
+}
+
 </style>
 """,unsafe_allow_html=True)
 
@@ -261,6 +334,33 @@ if page=="🏠 Dashboard":
 
     st.caption("Real-time Cyber Threat Monitoring Platform")
 
+    st.markdown("### 📈 Live Infrastructure Threat Stream")
+
+    # NOTE: Abhi ye sample/dummy data hai (structure real API ke liye ready hai).
+    # Baad mein API mil jaye to yahan real data se replace kar dena.
+    rng = np.random.default_rng(seed=int(datetime.now().strftime("%H")))
+    chart_data = pd.DataFrame(
+        {
+            "Email Payloads": np.clip(rng.normal(45, 12, 20), 5, None),
+            "Network URLs": np.clip(rng.normal(20, 10, 20), 1, None),
+            "Credential Brute-Force": np.clip(rng.normal(15, 7, 20), 1, None),
+        }
+    )
+
+    st.markdown(
+        '<div style="background:#FFFFFF;border-radius:10px;padding:16px 16px 4px 16px;">',
+        unsafe_allow_html=True,
+    )
+    st.area_chart(
+        chart_data,
+        height=380,
+        color=["#93C5FD", "#EF4444", "#3B82F6"],
+        use_container_width=True,
+    )
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    st.divider()
+
     c1,c2,c3=st.columns(3)
 
     with c1:
@@ -300,33 +400,6 @@ if page=="🏠 Dashboard":
             delta_color="inverse"
 
         )
-
-    st.divider()
-
-    st.markdown("### 📈 Live Infrastructure Threat Stream")
-
-    # NOTE: Abhi ye sample/dummy data hai (structure real API ke liye ready hai).
-    # Baad mein API mil jaye to yahan real data se replace kar dena.
-    rng = np.random.default_rng(seed=int(datetime.now().strftime("%H")))
-    chart_data = pd.DataFrame(
-        {
-            "Email Payloads": np.clip(rng.normal(45, 12, 20), 5, None),
-            "Network URLs": np.clip(rng.normal(20, 10, 20), 1, None),
-            "Credential Brute-Force": np.clip(rng.normal(15, 7, 20), 1, None),
-        }
-    )
-
-    st.markdown(
-        '<div style="background:#FFFFFF;border-radius:10px;padding:16px 16px 4px 16px;">',
-        unsafe_allow_html=True,
-    )
-    st.area_chart(
-        chart_data,
-        height=380,
-        color=["#93C5FD", "#EF4444", "#3B82F6"],
-        use_container_width=True,
-    )
-    st.markdown('</div>', unsafe_allow_html=True)
 
     st.divider()
 
