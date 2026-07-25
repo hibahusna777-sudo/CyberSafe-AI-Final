@@ -1,11 +1,42 @@
 import streamlit as st
 import re
 import os
+import textwrap
 import pandas as pd
 import numpy as np
 from datetime import datetime
 from urllib.parse import urlparse
 from PIL import Image
+
+
+def get_shield_icon_svg(size: int = 140) -> str:
+    """Original red/blue shield-with-padlock + circuit-line icon (no external image)."""
+    svg = f'<svg width="{size}" height="{size}" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">' \
+          '<defs><linearGradient id="shieldRed" x1="0%" y1="0%" x2="100%" y2="100%">' \
+          '<stop offset="0%" style="stop-color:#EF4444;stop-opacity:1" />' \
+          '<stop offset="100%" style="stop-color:#7F1D1D;stop-opacity:1" /></linearGradient></defs>' \
+          '<g stroke="#3B82F6" stroke-width="2" fill="none" opacity="0.85">' \
+          '<line x1="100" y1="100" x2="40" y2="30"/>' \
+          '<line x1="100" y1="100" x2="20" y2="70"/>' \
+          '<line x1="100" y1="100" x2="15" y2="120"/>' \
+          '<line x1="100" y1="100" x2="35" y2="165"/>' \
+          '<line x1="100" y1="100" x2="160" y2="30"/>' \
+          '<line x1="100" y1="100" x2="180" y2="70"/>' \
+          '<line x1="100" y1="100" x2="185" y2="120"/>' \
+          '<line x1="100" y1="100" x2="165" y2="165"/></g>' \
+          '<g fill="#3B82F6">' \
+          '<circle cx="40" cy="30" r="4"/><circle cx="20" cy="70" r="4"/>' \
+          '<circle cx="15" cy="120" r="4"/><circle cx="35" cy="165" r="4"/>' \
+          '<circle cx="160" cy="30" r="4"/><circle cx="180" cy="70" r="4"/>' \
+          '<circle cx="185" cy="120" r="4"/><circle cx="165" cy="165" r="4"/></g>' \
+          '<path d="M100 15 L165 40 L165 95 C165 140 138 172 100 185 C62 172 35 140 35 95 L35 40 Z" ' \
+          'fill="url(#shieldRed)" stroke="#1F2937" stroke-width="4"/>' \
+          '<rect x="78" y="105" width="44" height="36" rx="6" fill="#D1D5DB" stroke="#6B7280" stroke-width="2"/>' \
+          '<path d="M85 105 L85 90 A15 15 0 0 1 115 90 L115 105" fill="none" stroke="#D1D5DB" stroke-width="7"/>' \
+          '<circle cx="100" cy="120" r="5" fill="#374151"/>' \
+          '<rect x="97" y="120" width="6" height="10" fill="#374151"/>' \
+          '</svg>'
+    return svg
 
 # ==========================================================
 # PAGE CONFIGURATION
@@ -70,6 +101,24 @@ section[data-testid="stSidebar"] div{
     color:#0F172A !important;
 }
 
+/* Sidebar navigation - make the selected option clearly visible */
+section[data-testid="stSidebar"] [role="radiogroup"] label{
+    padding:6px 4px;
+    border-radius:8px;
+    margin-bottom:2px;
+}
+section[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked){
+    background:#DBEAFE !important;
+}
+section[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) span{
+    color:#2563EB !important;
+    font-weight:700 !important;
+}
+section[data-testid="stSidebar"] [role="radiogroup"] input:checked + div{
+    background-color:#2563EB !important;
+    border-color:#2563EB !important;
+}
+
 /* Metric styling for dark background */
 div[data-testid="stMetricValue"]{
     color:#38BDF8 !important;
@@ -111,6 +160,12 @@ div[data-testid="stMetricLabel"]{
     margin-bottom:6px;
 }
 
+/* Force chart axis numbers to stay dark/visible on the white chart card */
+div[data-testid="stArrowVegaLiteChart"] text,
+div[data-testid="stVegaLiteChart"] text{
+    fill:#374151 !important;
+}
+
 </style>
 """,unsafe_allow_html=True)
 
@@ -141,33 +196,16 @@ def risk_label(risk):
 
 with st.sidebar:
 
-    logo="assets/logo.png"
-
-    if os.path.exists(logo):
-
-        st.image(logo,width=180)
-
-    else:
-
-        st.markdown(
-        """
+    st.markdown(
+        textwrap.dedent(f"""\
         <div style="text-align:center;">
-
-        <div style="font-size:120px;">
-        🛡️
+        {get_shield_icon_svg(140)}
+        <h2 style="margin-top:6px;">CyberSafe AI</h2>
+        <p style="color:gray;">Enterprise Security Suite</p>
         </div>
-
-        <h2 style="margin-top:-10px;">
-        CyberSafe AI
-        </h2>
-
-        <p style="color:gray;">
-        Enterprise Security Suite
-        </p>
-
-        </div>
-        """,
-        unsafe_allow_html=True)
+        """),
+        unsafe_allow_html=True,
+    )
 
     st.divider()
 
@@ -282,7 +320,12 @@ if page=="🏠 Dashboard":
         '<div style="background:#FFFFFF;border-radius:10px;padding:16px 16px 4px 16px;">',
         unsafe_allow_html=True,
     )
-    st.area_chart(chart_data, height=380, color=["#93C5FD", "#EF4444", "#3B82F6"])
+    st.area_chart(
+        chart_data,
+        height=380,
+        color=["#93C5FD", "#EF4444", "#3B82F6"],
+        use_container_width=True,
+    )
     st.markdown('</div>', unsafe_allow_html=True)
 
     st.divider()
