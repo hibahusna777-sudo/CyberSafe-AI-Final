@@ -523,7 +523,7 @@ if page=="🏠 Dashboard":
     )
 
     st.markdown(
-        '<div style="background:#FFFFFF;border-radius:10px;padding:16px 16px 4px 16px;">',
+        '<div style="background:#FFFFFF;border-radius:10px;padding:16px 16px 4px 28px;">',
         unsafe_allow_html=True,
     )
     st.area_chart(
