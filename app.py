@@ -3,11 +3,15 @@ import streamlit.components.v1 as components
 import re
 import os
 import textwrap
+import time
+import base64
+import requests
 import pandas as pd
 import numpy as np
 from datetime import datetime
 from urllib.parse import urlparse
 from PIL import Image
+from supabase import create_client, Client
 
 
 def get_shield_icon_svg(size: int = 140) -> str:
@@ -246,6 +250,50 @@ div[data-testid="stVegaLiteChart"] text{
 # HELPER FUNCTIONS
 # ==========================================================
 
+# ==========================================================
+# VIRUSTOTAL REAL-TIME CHECK
+# ==========================================================
+
+def check_url_virustotal(target_url):
+    """Submits a URL to VirusTotal and polls for the analysis result.
+    Returns (stats_dict, error_message)."""
+
+    api_key = st.secrets.get("VIRUSTOTAL_API_KEY", "")
+    if not api_key:
+        return None, "API key not configured."
+
+    headers = {"x-apikey": api_key}
+
+    try:
+        submit_resp = requests.post(
+            "https://www.virustotal.com/api/v3/urls",
+            headers=headers,
+            data={"url": target_url},
+            timeout=15,
+        )
+        submit_resp.raise_for_status()
+        analysis_id = submit_resp.json()["data"]["id"]
+    except Exception as e:
+        return None, f"Could not submit URL ({e})"
+
+    analysis_endpoint = f"https://www.virustotal.com/api/v3/analyses/{analysis_id}"
+
+    for _ in range(10):
+        try:
+            result_resp = requests.get(analysis_endpoint, headers=headers, timeout=15)
+            result_resp.raise_for_status()
+            data = result_resp.json()
+            status = data["data"]["attributes"]["status"]
+            if status == "completed":
+                stats = data["data"]["attributes"]["stats"]
+                return stats, None
+        except Exception as e:
+            return None, f"Error checking analysis ({e})"
+        time.sleep(2)
+
+    return None, "Analysis timed out, please try again in a minute."
+
+
 def limit_score(score):
     return min(max(score,0),100)
 
@@ -262,6 +310,109 @@ def risk_label(risk):
 
     else:
         return "SAFE"
+
+# ==========================================================
+# AUTHENTICATION (Supabase)
+# ==========================================================
+
+@st.cache_resource
+def get_supabase_client() -> Client:
+    url = st.secrets["SUPABASE_URL"]
+    key = st.secrets["SUPABASE_KEY"]
+    return create_client(url, key)
+
+supabase = get_supabase_client()
+
+if "user" not in st.session_state:
+    st.session_state.user = None
+
+def do_signup(email, password):
+    try:
+        res = supabase.auth.sign_up({"email": email, "password": password})
+        return True, "Account created! Please check your email to confirm, then log in."
+    except Exception as e:
+        return False, str(e)
+
+def do_login(email, password):
+    try:
+        res = supabase.auth.sign_in_with_password({"email": email, "password": password})
+        st.session_state.user = res.user
+        return True, "Logged in successfully!"
+    except Exception as e:
+        return False, str(e)
+
+def do_logout():
+    try:
+        supabase.auth.sign_out()
+    except Exception:
+        pass
+    st.session_state.user = None
+    st.rerun()
+
+if "show_auth_panel" not in st.session_state:
+    st.session_state.show_auth_panel = False
+if "auth_mode" not in st.session_state:
+    st.session_state.auth_mode = "login"
+
+def render_auth_buttons():
+    """Small Sign In / Sign Up buttons shown top-right of the header."""
+    btn_col1, btn_col2 = st.columns(2)
+    with btn_col1:
+        if st.button("🔑 Sign In", key="topbar_signin", use_container_width=True):
+            st.session_state.show_auth_panel = True
+            st.session_state.auth_mode = "login"
+    with btn_col2:
+        if st.button("🆕 Sign Up", key="topbar_signup", use_container_width=True):
+            st.session_state.show_auth_panel = True
+            st.session_state.auth_mode = "signup"
+
+def render_auth_panel():
+    """Compact login/signup form that appears when a topbar button is clicked."""
+    with st.container(border=True):
+        tab_login, tab_signup = st.tabs(["🔑 Log In", "🆕 Sign Up"])
+
+        with tab_login:
+            login_email = st.text_input("Email", key="login_email")
+            login_password = st.text_input("Password", type="password", key="login_password")
+            c1, c2 = st.columns(2)
+            with c1:
+                if st.button("Log In", type="primary", key="login_btn"):
+                    if login_email and login_password:
+                        ok, msg = do_login(login_email, login_password)
+                        if ok:
+                            st.session_state.show_auth_panel = False
+                            st.success(msg)
+                            st.rerun()
+                        else:
+                            st.error(msg)
+                    else:
+                        st.warning("Please enter both email and password.")
+            with c2:
+                if st.button("Cancel", key="login_cancel"):
+                    st.session_state.show_auth_panel = False
+                    st.rerun()
+
+        with tab_signup:
+            signup_email = st.text_input("Email", key="signup_email")
+            signup_password = st.text_input("Password (min 6 characters)", type="password", key="signup_password")
+            c1, c2 = st.columns(2)
+            with c1:
+                if st.button("Sign Up", type="primary", key="signup_btn"):
+                    if signup_email and signup_password:
+                        if len(signup_password) < 6:
+                            st.warning("Password must be at least 6 characters.")
+                        else:
+                            ok, msg = do_signup(signup_email, signup_password)
+                            if ok:
+                                st.success(msg)
+                            else:
+                                st.error(msg)
+                    else:
+                        st.warning("Please enter both email and password.")
+            with c2:
+                if st.button("Cancel", key="signup_cancel"):
+                    st.session_state.show_auth_panel = False
+                    st.rerun()
 
 # ==========================================================
 # SIDEBAR
@@ -310,6 +461,13 @@ with st.sidebar:
 
     st.caption(datetime.now().strftime("%d %B %Y"))
 
+    st.divider()
+
+    if st.session_state.user is not None:
+        st.caption(f"Logged in as: {st.session_state.user.email}")
+        if st.button("🚪 Log Out"):
+            do_logout()
+
 # ==========================================================
 # DASHBOARD
 # ==========================================================
@@ -318,19 +476,36 @@ if page=="🏠 Dashboard":
 
     logo="assets/logo.png"
 
-    if os.path.exists(logo):
+    header_col1, header_col2 = st.columns([4, 1.4])
 
-        col_logo,col_title=st.columns([1,10])
+    with header_col1:
+        if os.path.exists(logo):
 
-        with col_logo:
-            st.image(logo,width=48)
+            col_logo,col_title=st.columns([1,10])
 
-        with col_title:
-            st.markdown("# Cyber Defense Command Center")
+            with col_logo:
+                st.image(logo,width=48)
 
-    else:
+            with col_title:
+                st.markdown("# Cyber Defense Command Center")
 
-        st.markdown("# 🛡️ Cyber Defense Command Center")
+        else:
+
+            st.markdown("# 🛡️ Cyber Defense Command Center")
+
+    with header_col2:
+        st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+        if st.session_state.user is None:
+            render_auth_buttons()
+        else:
+            st.markdown(
+                f"<div style='text-align:right;color:#9CA3AF;font-size:0.85rem;padding-top:10px;'>"
+                f"Signed in as<br><b style='color:#FFFFFF;'>{st.session_state.user.email}</b></div>",
+                unsafe_allow_html=True,
+            )
+
+    if st.session_state.show_auth_panel and st.session_state.user is None:
+        render_auth_panel()
 
     st.caption("Real-time Cyber Threat Monitoring Platform")
 
@@ -399,6 +574,51 @@ if page=="🏠 Dashboard":
 
             delta_color="inverse"
 
+        )
+
+    st.divider()
+
+    st.markdown("### 🧩 Your Security Tools")
+
+    icon_col1, icon_col2, icon_col3 = st.columns(3)
+
+    with icon_col1:
+        st.markdown(
+            """
+            <div style="background:#17181C;border:1px solid #2A2B31;border-radius:14px;
+                        padding:24px;text-align:center;">
+                <div style="font-size:42px;">📧</div>
+                <div style="font-weight:700;margin-top:8px;">Email Scanner</div>
+                <div style="color:gray;font-size:0.85rem;margin-top:4px;">Detect phishing emails</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with icon_col2:
+        st.markdown(
+            """
+            <div style="background:#17181C;border:1px solid #2A2B31;border-radius:14px;
+                        padding:24px;text-align:center;">
+                <div style="font-size:42px;">🌐</div>
+                <div style="font-weight:700;margin-top:8px;">URL Scanner</div>
+                <div style="color:gray;font-size:0.85rem;margin-top:4px;">Check suspicious links</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with icon_col3:
+        st.markdown(
+            """
+            <div style="background:#17181C;border:1px solid #2A2B31;border-radius:14px;
+                        padding:24px;text-align:center;">
+                <div style="font-size:42px;">🔐</div>
+                <div style="font-weight:700;margin-top:8px;">Password Security</div>
+                <div style="color:gray;font-size:0.85rem;margin-top:4px;">Test password strength</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
     st.divider()
@@ -506,7 +726,7 @@ elif page=="🌐 URL Scanner":
 
     st.title("🌐 AI URL Threat Scanner")
 
-    st.caption("Analyze suspicious URLs.")
+    st.caption("Analyze suspicious URLs using local rules and real-time VirusTotal intelligence.")
 
     url=st.text_input(
 
@@ -584,7 +804,7 @@ elif page=="🌐 URL Scanner":
 
             st.progress(risk/100)
 
-            st.subheader("Detection Report")
+            st.subheader("Local Rule-Based Report")
 
             if reasons:
 
@@ -595,6 +815,34 @@ elif page=="🌐 URL Scanner":
             else:
 
                 st.success("No suspicious indicators detected.")
+
+            st.divider()
+
+            st.subheader("🛡️ VirusTotal Real-Time Check")
+
+            with st.spinner("Checking with VirusTotal (this can take up to 20 seconds)..."):
+                vt_stats, vt_error = check_url_virustotal(url)
+
+            if vt_error:
+                st.info(f"VirusTotal check unavailable: {vt_error}")
+            elif vt_stats:
+                malicious = vt_stats.get("malicious", 0)
+                suspicious_count = vt_stats.get("suspicious", 0)
+                harmless = vt_stats.get("harmless", 0)
+                undetected = vt_stats.get("undetected", 0)
+
+                vt_col1, vt_col2, vt_col3, vt_col4 = st.columns(4)
+                vt_col1.metric("Malicious", malicious)
+                vt_col2.metric("Suspicious", suspicious_count)
+                vt_col3.metric("Harmless", harmless)
+                vt_col4.metric("Undetected", undetected)
+
+                if malicious > 0:
+                    st.error(f"🚨 {malicious} security vendor(s) flagged this URL as malicious!")
+                elif suspicious_count > 0:
+                    st.warning(f"⚠ {suspicious_count} security vendor(s) flagged this URL as suspicious.")
+                else:
+                    st.success("✅ No security vendors flagged this URL as malicious.")
                 # ==========================================================
 # PASSWORD SECURITY HUB
 # ==========================================================
