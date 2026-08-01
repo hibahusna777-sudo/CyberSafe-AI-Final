@@ -95,6 +95,25 @@ components.html(
 )
 
 # ==========================================================
+# GOOGLE ADSENSE VERIFICATION
+# ==========================================================
+
+components.html(
+    """
+    <script>
+    var head = window.parent.document.querySelector('head');
+
+    var adsenseScript = document.createElement('script');
+    adsenseScript.async = true;
+    adsenseScript.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1975356508785622';
+    adsenseScript.crossOrigin = 'anonymous';
+    head.appendChild(adsenseScript);
+    </script>
+    """,
+    height=0,
+)
+
+# ==========================================================
 # CSS
 # ==========================================================
 
